@@ -1,6 +1,16 @@
 # Maia Nail API
 
-NestJS/PostgreSQL/Redis API for the Maia Nail booking MVP. It owns identity, roles, services, employee qualifications, availability, slots, appointments, dashboards, and password recovery. All API timestamps are UTC ISO-8601 values and prices are integer minor units.
+A production-style REST API for a nail salon booking platform, built with NestJS, PostgreSQL, and Redis. It handles identity and role-based access, service catalog management, employee scheduling and availability, appointment booking with conflict-safe overlap protection, weighted-average-cost inventory management, and admin dashboards.
+
+**Tech stack:** NestJS · TypeScript · PostgreSQL · Prisma ORM · Redis · JWT auth (access + refresh) · Docker Compose · Jest · Swagger/OpenAPI
+
+## Highlights
+
+- **Role-based booking engine** — customers, employees, and admins each see a different slice of the API; appointment status transitions are enforced per role, and finalized statuses can never be reopened.
+- **Race-safe scheduling** — a database exclusion constraint prevents two overlapping active appointments for the same employee, returning `HTTP 409` on conflict instead of relying on application-level locking.
+- **Inventory with real accounting rules** — materials use weighted-average costing, immutable audit-trail movements (protected by a DB trigger), automatic recipe-based deduction on appointment completion, and explicit reversal instead of silent edits.
+- **Operational readiness** — `/health/live` and `/health/ready` endpoints, structured request logging, rate limiting, and a documented production checklist (secrets, CORS, cookies, backups, graceful shutdown).
+- **Fully documented contract** — interactive Swagger UI, Joi-validated environment config, and an idempotent seed script for local onboarding.
 
 ## Local setup
 
@@ -55,3 +65,7 @@ npm run build
 npm test
 npm run test:e2e
 ```
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
