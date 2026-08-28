@@ -1,0 +1,313 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  EMPLOYEE
+  CUSTOMER
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum MeasurementUnit {
+  PIECE
+  MILLILITER
+  LITER
+  GRAM
+  KILOGRAM
+}
+
+enum InventoryMovementType {
+  OPENING_BALANCE
+  PURCHASE
+  APPOINTMENT_USAGE
+  MANUAL_USAGE
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  WASTE
+  RETURN_IN
+  RETURN_OUT
+  REVERSAL
+}
+
+enum InventoryCountStatus {
+  DRAFT
+  FINALIZED
+}
+
+model User {
+  id                       String                     @id @default(uuid())
+  phoneNumber              String                     @unique
+  name                     String?
+  role                     UserRole                   @default(CUSTOMER)
+  isActive                 Boolean                    @default(true)
+  createdAt                DateTime                   @default(now())
+  updatedAt                DateTime                   @updatedAt
+  authCredential           AuthCredential?
+  employeeServices         EmployeeService[]
+  weeklyAvailability       WeeklyAvailability[]       @relation("EmployeeAvailability")
+  blockedTimes             BlockedTime[]              @relation("EmployeeBlocks")
+  customerAppointments     Appointment[]              @relation("CustomerAppointments")
+  employeeAppointments     Appointment[]              @relation("EmployeeAppointments")
+  passwordResetChallenges  PasswordResetChallenge[]
+  inventoryMovements       InventoryMovement[]        @relation("MovementActor")
+  appointmentMaterialUsage AppointmentMaterialUsage[] @relation("UsageRecorder")
+  reversedMaterialUsage    AppointmentMaterialUsage[] @relation("UsageReverser")
+  inventoryCountsCreated   InventoryCount[]           @relation("CountCreator")
+  inventoryCountsFinalized InventoryCount[]           @relation("CountFinalizer")
+
+  @@map("users")
+}
+
+model Service {
+  id              String            @id @default(uuid())
+  nameEn          String
+  nameFa          String
+  descriptionEn   String?
+  descriptionFa   String?
+  durationMinutes Int
+  priceMinor      Int
+  isActive        Boolean           @default(true)
+  createdAt       DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @db.Timestamptz(3)
+  employees       EmployeeService[]
+  appointments    Appointment[]
+  materials       ServiceMaterial[]
+
+  @@index([isActive, nameEn])
+  @@map("services")
+}
+
+model EmployeeService {
+  employeeId String
+  serviceId  String
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+  employee   User     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  service    Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, serviceId])
+  @@index([serviceId])
+  @@map("employee_services")
+}
+
+model WeeklyAvailability {
+  id          String   @id @default(uuid())
+  employeeId  String
+  weekday     Int
+  startMinute Int
+  endMinute   Int
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  employee    User     @relation("EmployeeAvailability", fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, weekday, isActive])
+  @@map("weekly_availability")
+}
+
+model BlockedTime {
+  id         String   @id @default(uuid())
+  employeeId String
+  startsAt   DateTime @db.Timestamptz(3)
+  endsAt     DateTime @db.Timestamptz(3)
+  reason     String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  employee   User     @relation("EmployeeBlocks", fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, startsAt])
+  @@map("blocked_times")
+}
+
+model Appointment {
+  id                 String                     @id @default(uuid())
+  customerId         String
+  employeeId         String
+  serviceId          String
+  startsAt           DateTime                   @db.Timestamptz(3)
+  endsAt             DateTime                   @db.Timestamptz(3)
+  status             AppointmentStatus          @default(PENDING)
+  customerNote       String?
+  adminNote          String?
+  cancellationReason String?
+  cancelledAt        DateTime?                  @db.Timestamptz(3)
+  cancelledById      String?
+  createdAt          DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                   @updatedAt @db.Timestamptz(3)
+  customer           User                       @relation("CustomerAppointments", fields: [customerId], references: [id], onDelete: Restrict)
+  employee           User                       @relation("EmployeeAppointments", fields: [employeeId], references: [id], onDelete: Restrict)
+  service            Service                    @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  materialUsage      AppointmentMaterialUsage[]
+  inventoryMovements InventoryMovement[]
+
+  @@index([employeeId, startsAt])
+  @@index([customerId, startsAt])
+  @@index([status, startsAt])
+  @@index([serviceId, startsAt])
+  @@map("appointments")
+}
+
+model Material {
+  id                  String                     @id @default(uuid())
+  nameEn              String
+  nameFa              String
+  descriptionEn       String?
+  descriptionFa       String?
+  sku                 String                     @unique
+  category            String
+  unit                MeasurementUnit
+  currentStock        Decimal                    @default(0) @db.Decimal(18, 6)
+  minimumStock        Decimal                    @default(0) @db.Decimal(18, 6)
+  targetStock         Decimal?                   @db.Decimal(18, 6)
+  weightedAverageCost Int                        @default(0)
+  isActive            Boolean                    @default(true)
+  createdAt           DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime                   @updatedAt @db.Timestamptz(3)
+  movements           InventoryMovement[]
+  serviceRecipes      ServiceMaterial[]
+  appointmentUsage    AppointmentMaterialUsage[]
+  countItems          InventoryCountItem[]
+
+  @@index([isActive, category, unit])
+  @@index([currentStock, minimumStock])
+  @@map("materials")
+}
+
+model InventoryMovement {
+  id              String                @id @default(uuid())
+  materialId      String
+  type            InventoryMovementType
+  quantityDelta   Decimal               @db.Decimal(18, 6)
+  unitCostMinor   Int?
+  totalCostMinor  Int?
+  resultingStock  Decimal               @db.Decimal(18, 6)
+  appointmentId   String?
+  referenceNumber String?
+  supplierName    String?
+  reason          String?
+  performedById   String
+  occurredAt      DateTime              @default(now()) @db.Timestamptz(3)
+  createdAt       DateTime              @default(now()) @db.Timestamptz(3)
+  reversalOfId    String?               @unique
+  material        Material              @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  appointment     Appointment?          @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  performedBy     User                  @relation("MovementActor", fields: [performedById], references: [id], onDelete: Restrict)
+  reversalOf      InventoryMovement?    @relation("MovementReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal        InventoryMovement?    @relation("MovementReversal")
+
+  @@index([materialId, createdAt])
+  @@index([type, occurredAt])
+  @@index([appointmentId])
+  @@index([performedById, occurredAt])
+  @@map("inventory_movements")
+}
+
+model ServiceMaterial {
+  serviceId        String
+  materialId       String
+  expectedQuantity Decimal  @db.Decimal(18, 6)
+  wastePercent     Decimal  @default(0) @db.Decimal(5, 2)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+  service          Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  material         Material @relation(fields: [materialId], references: [id], onDelete: Restrict)
+
+  @@id([serviceId, materialId])
+  @@index([materialId])
+  @@map("service_materials")
+}
+
+model AppointmentMaterialUsage {
+  id                   String      @id @default(uuid())
+  appointmentId        String
+  materialId           String
+  expectedQuantity     Decimal     @db.Decimal(18, 6)
+  actualQuantity       Decimal     @db.Decimal(18, 6)
+  appliedUnitCostMinor Int
+  totalUsageCostMinor  Int
+  recordedById         String
+  createdAt            DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime    @updatedAt @db.Timestamptz(3)
+  note                 String?
+  reversedAt           DateTime?   @db.Timestamptz(3)
+  reversedById         String?
+  appointment          Appointment @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  material             Material    @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  recordedBy           User        @relation("UsageRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  reversedBy           User?       @relation("UsageReverser", fields: [reversedById], references: [id], onDelete: Restrict)
+
+  @@unique([appointmentId, materialId])
+  @@index([materialId, createdAt])
+  @@index([recordedById, createdAt])
+  @@map("appointment_material_usage")
+}
+
+model InventoryCount {
+  id            String               @id @default(uuid())
+  status        InventoryCountStatus @default(DRAFT)
+  note          String?
+  createdById   String
+  finalizedById String?
+  createdAt     DateTime             @default(now()) @db.Timestamptz(3)
+  finalizedAt   DateTime?            @db.Timestamptz(3)
+  createdBy     User                 @relation("CountCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  finalizedBy   User?                @relation("CountFinalizer", fields: [finalizedById], references: [id], onDelete: Restrict)
+  items         InventoryCountItem[]
+
+  @@index([status, createdAt])
+  @@map("inventory_counts")
+}
+
+model InventoryCountItem {
+  id               String         @id @default(uuid())
+  countId          String
+  materialId       String
+  expectedQuantity Decimal        @db.Decimal(18, 6)
+  countedQuantity  Decimal?       @db.Decimal(18, 6)
+  difference       Decimal?       @db.Decimal(18, 6)
+  note             String?
+  count            InventoryCount @relation(fields: [countId], references: [id], onDelete: Cascade)
+  material         Material       @relation(fields: [materialId], references: [id], onDelete: Restrict)
+
+  @@unique([countId, materialId])
+  @@index([materialId])
+  @@map("inventory_count_items")
+}
+
+model PasswordResetChallenge {
+  id             String    @id @default(uuid())
+  userId         String
+  tokenHash      String    @unique
+  expiresAt      DateTime  @db.Timestamptz(3)
+  consumedAt     DateTime? @db.Timestamptz(3)
+  failedAttempts Int       @default(0)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("password_reset_challenges")
+}
+
+model AuthCredential {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("auth_credentials")
+}
